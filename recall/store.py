@@ -37,8 +37,15 @@ MAX_FILE_BYTES = 5_000_000
 # tune against your own corpus.
 MIN_SEMANTIC_SCORE = 0.3
 
+# Reciprocal Rank Fusion constant for hybrid search. Each retriever contributes
+# 1 / (RRF_K + rank); a larger K flattens the weight given to top ranks.
+RRF_K = 60
+
+# How many top candidates to take from each retriever before fusing them.
+CANDIDATE_POOL = 20
+
 # The search strategies a caller may request.
-SearchMode = Literal["auto", "semantic", "keyword"]
+SearchMode = Literal["auto", "semantic", "keyword", "hybrid"]
 
 
 @dataclass
@@ -160,12 +167,12 @@ class DocumentStore:
         Args:
             query: the search text.
             limit: maximum number of results (non-positive falls back to 5).
-            mode: "auto" (semantic if available, else keyword), "semantic", or
-                "keyword".
+            mode: "auto" (semantic if available, else keyword), "semantic",
+                "keyword", or "hybrid" (fuse semantic + keyword via RRF).
 
         Raises:
-            ValueError: if mode="semantic" is forced but embeddings failed to
-                load. Use "auto" to allow a graceful fallback instead.
+            ValueError: if mode="semantic" or "hybrid" is forced but embeddings
+                failed to load. Use "auto" for a graceful fallback instead.
         """
         if not query.strip() or not self.chunks:
             return []
@@ -173,11 +180,13 @@ class DocumentStore:
             limit = 5
 
         semantic_available = self.embedder is not None and self.embeddings is not None
-        if mode == "semantic" and not semantic_available:
+        if mode in ("semantic", "hybrid") and not semantic_available:
             raise ValueError(
-                "Semantic search is not available; the embedding model did not "
-                "load. Use mode='auto' or mode='keyword' instead."
+                f"{mode!r} search needs the embedding model, which did not load. "
+                "Use mode='auto' or mode='keyword' instead."
             )
+        if mode == "hybrid":
+            return self._hybrid_search(query, limit)
         if mode in ("auto", "semantic") and semantic_available:
             return self._semantic_search(query, limit)
         return self._keyword_search(query, limit)
@@ -194,14 +203,13 @@ class DocumentStore:
             if scores[i] >= MIN_SEMANTIC_SCORE
         ]
 
-    def _keyword_search(self, query: str, limit: int) -> list[SearchResult]:
-        """Rank chunks by how many query words they contain (term overlap)."""
+    def _keyword_scores(self, query: str) -> dict[int, float]:
+        """Map chunk index -> keyword score for chunks that share query words."""
         query_terms = self._tokenize(query)
+        scores: dict[int, float] = {}
         if not query_terms:
-            return []
-
-        results: list[SearchResult] = []
-        for chunk in self.chunks:
+            return scores
+        for i, chunk in enumerate(self.chunks):
             if not chunk.terms:
                 continue
             # Counter lookups are O(1) per term (tokenised once at load time).
@@ -209,11 +217,45 @@ class DocumentStore:
             if hits == 0:
                 continue
             length = sum(chunk.terms.values())
-            score = hits / (length ** 0.5)  # normalise by chunk length
-            results.append(SearchResult(chunk=chunk, score=score, method="keyword"))
+            scores[i] = hits / (length ** 0.5)  # normalise by chunk length
+        return scores
 
-        results.sort(key=lambda r: r.score, reverse=True)
-        return results[:limit]
+    def _keyword_search(self, query: str, limit: int) -> list[SearchResult]:
+        """Rank chunks by how many query words they contain (term overlap)."""
+        ranked = sorted(self._keyword_scores(query).items(), key=lambda kv: kv[1], reverse=True)
+        return [
+            SearchResult(chunk=self.chunks[i], score=score, method="keyword")
+            for i, score in ranked[:limit]
+        ]
+
+    def _hybrid_search(self, query: str, limit: int) -> list[SearchResult]:
+        """Fuse semantic and keyword rankings with Reciprocal Rank Fusion (RRF).
+
+        RRF combines two ranked lists without needing their scores on the same
+        scale: each list contributes 1 / (RRF_K + rank) to a chunk's total. It is
+        robust and is what many production hybrid retrievers use.
+        """
+        # Semantic candidates: top of the cosine ranking, above the relevance floor.
+        sem_scores = self.embeddings @ self.embedder.embed_one(query)
+        sem_candidates = [
+            int(i) for i in np.argsort(-sem_scores)[:CANDIDATE_POOL]
+            if sem_scores[i] >= MIN_SEMANTIC_SCORE
+        ]
+        # Keyword candidates: top of the term-overlap ranking.
+        kw_ranked = sorted(self._keyword_scores(query).items(), key=lambda kv: kv[1], reverse=True)
+        kw_candidates = [i for i, _ in kw_ranked[:CANDIDATE_POOL]]
+
+        fused: dict[int, float] = {}
+        for rank, i in enumerate(sem_candidates):
+            fused[i] = fused.get(i, 0.0) + 1.0 / (RRF_K + rank)
+        for rank, i in enumerate(kw_candidates):
+            fused[i] = fused.get(i, 0.0) + 1.0 / (RRF_K + rank)
+
+        best = sorted(fused.items(), key=lambda kv: kv[1], reverse=True)[:limit]
+        return [
+            SearchResult(chunk=self.chunks[i], score=score, method="hybrid")
+            for i, score in best
+        ]
 
     @staticmethod
     def _tokenize(text: str) -> list[str]:

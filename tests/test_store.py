@@ -145,6 +145,23 @@ def test_forced_semantic_without_model_raises(store: DocumentStore) -> None:
         store.search("anything", mode="semantic")
 
 
+def test_hybrid_search_fuses_rankings(store: DocumentStore) -> None:
+    store.embedder = _StubEmbedder([1.0, 0.0])
+    store.embeddings = np.asarray(
+        [[1.0, 0.0]] + [[0.0, 1.0]] * (len(store.chunks) - 1), dtype=np.float32
+    )
+    results = store.search("undo a commit", limit=3, mode="hybrid")
+    assert results, "hybrid should return fused results"
+    assert results[0].method == "hybrid"
+    # Chunk 0 ("git revert ... undo a commit") wins both retrievers -> ranks first.
+    assert results[0].chunk is store.chunks[0]
+
+
+def test_forced_hybrid_without_model_raises(store: DocumentStore) -> None:
+    with pytest.raises(ValueError):
+        store.search("anything", mode="hybrid")
+
+
 def test_normalize_makes_unit_rows() -> None:
     m = np.asarray([[3.0, 4.0], [0.0, 0.0]], dtype=np.float32)
     out = Embedder._normalize(m)

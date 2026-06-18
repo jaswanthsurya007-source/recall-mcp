@@ -39,13 +39,14 @@ def search_documents(query: str, limit: int = 5, mode: SearchMode = "auto") -> s
     Args:
         query: What to look for, in natural language or keywords.
         limit: Maximum number of passages to return (1-50, default 5).
-        mode: "auto" (semantic if available, else keyword), "semantic", or
-            "keyword". Use "keyword" to force exact-word matching.
+        mode: "auto" (semantic if available, else keyword), "semantic",
+            "keyword" (exact-word matching), or "hybrid" (fuse semantic +
+            keyword for the best of both).
 
     Returns:
         The most relevant passages, each labelled with its source and score.
     """
-    valid_modes = ("auto", "semantic", "keyword")
+    valid_modes = ("auto", "semantic", "keyword", "hybrid")
     if mode not in valid_modes:
         return f"Unknown mode {mode!r}. Choose one of: {', '.join(valid_modes)}."
     limit = max(1, min(int(limit), MAX_LIMIT))
