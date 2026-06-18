@@ -5,6 +5,7 @@ offline -- no model download needed. The semantic path is covered too, using a
 tiny stub embedder and a hand-built embedding matrix, so no model is required.
 """
 
+import shutil
 from pathlib import Path
 
 import numpy as np
@@ -12,6 +13,8 @@ import pytest
 
 from recall.embeddings import Embedder
 from recall.store import DocumentStore
+
+FIXTURES = Path(__file__).parent / "fixtures"
 
 
 class _StubEmbedder:
@@ -160,6 +163,18 @@ def test_hybrid_search_fuses_rankings(store: DocumentStore) -> None:
 def test_forced_hybrid_without_model_raises(store: DocumentStore) -> None:
     with pytest.raises(ValueError):
         store.search("anything", mode="hybrid")
+
+
+def test_reads_pdf_documents(tmp_path: Path) -> None:
+    shutil.copy(FIXTURES / "sample.pdf", tmp_path / "sample.pdf")
+    store = DocumentStore(tmp_path, use_embeddings=False)
+    assert "sample.pdf" in store.sources()
+    # Searchable by content extracted from the PDF.
+    results = store.search("powerhouse of the cell", limit=1)
+    assert results and results[0].chunk.source == "sample.pdf"
+    # get_document returns extracted text, not raw PDF bytes.
+    text = store.get_document("sample.pdf")
+    assert text is not None and "mitochondria" in text
 
 
 def test_normalize_makes_unit_rows() -> None:

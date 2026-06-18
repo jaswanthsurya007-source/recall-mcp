@@ -1,2 +1,5 @@
 # Normalise line endings: store text files with LF in the repository.
 * text=auto eol=lf
+
+# Treat PDFs as binary so they are never line-ending normalised (which corrupts them).
+*.pdf binary

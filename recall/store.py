@@ -25,8 +25,8 @@ import numpy as np
 
 logger = logging.getLogger(__name__)
 
-# File types we know how to read as plain text.
-SUPPORTED_SUFFIXES = {".md", ".txt", ".markdown"}
+# File types we know how to read: plain text plus PDF (extracted via pypdf).
+SUPPORTED_SUFFIXES = {".md", ".txt", ".markdown", ".pdf"}
 
 # Skip files larger than this so one huge file can't exhaust memory; the whole
 # index is held in RAM (a deliberate single-user limitation).
@@ -100,7 +100,9 @@ class DocumentStore:
             if path.stat().st_size > MAX_FILE_BYTES:
                 logger.warning("Skipping %s: larger than %d bytes", path, MAX_FILE_BYTES)
                 continue
-            text = path.read_text(encoding="utf-8", errors="replace")
+            text = self._read_file(path)
+            if not text.strip():
+                continue
             source = path.relative_to(self.docs_dir).as_posix()
             for i, chunk_text in enumerate(self._split_into_chunks(text)):
                 self.chunks.append(
@@ -157,6 +159,32 @@ class DocumentStore:
                 chunks.append(p)
                 i += 1
         return chunks
+
+    @staticmethod
+    def _read_file(path: Path) -> str:
+        """Read a supported file as text (extracting from PDF when needed)."""
+        if path.suffix.lower() == ".pdf":
+            return DocumentStore._read_pdf(path)
+        return path.read_text(encoding="utf-8", errors="replace")
+
+    @staticmethod
+    def _read_pdf(path: Path) -> str:
+        """Extract text from a PDF, page by page. Returns "" if unreadable.
+
+        The pypdf import is guarded so the rest of the app still works if pypdf
+        isn't installed -- PDFs are simply skipped with a warning.
+        """
+        try:
+            from pypdf import PdfReader
+        except ImportError:
+            logger.warning("pypdf not installed; skipping PDF %s", path)
+            return ""
+        try:
+            reader = PdfReader(str(path))
+            return "\n\n".join((page.extract_text() or "") for page in reader.pages)
+        except Exception as exc:
+            logger.warning("Could not read PDF %s: %s", path, exc)
+            return ""
 
     # ------------------------------------------------------------------ #
     # Searching
@@ -285,7 +313,7 @@ class DocumentStore:
         path = self.docs_dir / source
         if not path.is_file():
             return None
-        return path.read_text(encoding="utf-8", errors="replace")
+        return self._read_file(path)
 
     # ------------------------------------------------------------------ #
     # Writing
