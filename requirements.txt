@@ -1,0 +1,4 @@
+# The single source of truth for dependencies is pyproject.toml.
+# Install the project and all its dependencies with:
+#   pip install -e .
+-e .

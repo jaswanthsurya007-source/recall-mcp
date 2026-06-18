@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "recall-mcp"
+version = "0.1.0"
+description = "A local, privacy-preserving knowledge-base MCP server with semantic search."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+keywords = ["mcp", "rag", "embeddings", "semantic-search", "claude", "ai"]
+dependencies = [
+    "mcp>=1.2.0",
+    "fastembed>=0.3.0",
+    "numpy>=1.24",
+    "truststore>=0.9",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0"]
+
+[project.scripts]
+recall-mcp = "recall.server:main"
+
+[tool.setuptools.packages.find]
+include = ["recall*"]
+
+[tool.pytest.ini_options]
+# Let tests import the `recall` package when run from the repo root.
+pythonpath = ["."]
+testpaths = ["tests"]
