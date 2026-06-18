@@ -45,7 +45,11 @@ DEFAULT_CACHE_DIR = Path.home() / ".cache" / "fastembed"
 class Embedder:
     """Wraps a local embedding model and returns normalised vectors."""
 
-    def __init__(self, model_name: str = DEFAULT_MODEL, cache_dir: str | Path | None = None) -> None:
+    def __init__(
+        self,
+        model_name: str = DEFAULT_MODEL,
+        cache_dir: str | Path | None = None,
+    ) -> None:
         # Imported lazily so the rest of the app still works if fastembed is not
         # installed (the store then falls back to keyword search).
         from fastembed import TextEmbedding
