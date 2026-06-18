@@ -1,5 +1,6 @@
 # 🧠 Recall — a local, private knowledge-base MCP server
 
+[![CI](https://github.com/jaswanthsurya007-source/recall-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/jaswanthsurya007-source/recall-mcp/actions/workflows/ci.yml)
 [![Python](https://img.shields.io/badge/Python-3.10%2B-blue.svg)](https://www.python.org/)
 [![MCP](https://img.shields.io/badge/protocol-MCP-7C3AED.svg)](https://modelcontextprotocol.io/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
@@ -20,6 +21,8 @@ No API key, no cloud, your documents never leave your device.
 
 - **Retrieval-Augmented Generation (RAG)** done locally — chunking, embeddings,
   and cosine-similarity retrieval, the core of modern AI knowledge systems.
+- **Hybrid retrieval** — fuses semantic and keyword results with Reciprocal Rank
+  Fusion (RRF), the technique production search systems use.
 - **Model Context Protocol** — exposes capabilities as tools an LLM can call,
   the emerging standard for connecting AI assistants to real systems.
 - **Privacy-first** — semantic search runs on-device with a small embedding
@@ -51,23 +54,26 @@ overlap. That is the whole point of embeddings.
 
 ### Retrieval quality (measured)
 
-A small labelled eval (10 paraphrased queries over the 4 sample docs) shows
-semantic search recovering the right document more often as the window widens:
+A small labelled eval (10 paraphrased queries over the sample docs) compares the
+three search modes. Semantic beats keyword clearly, especially at recall@1:
 
 | Mode | recall@1 | recall@3 |
 |---|---|---|
-| Keyword | 80% | 80% |
-| **Semantic** | 80% | **100%** |
+| Keyword | 40% | 80% |
+| **Semantic** | **80%** | 90% |
+| Hybrid | 60% | 90% |
 
-Reproduce it with `python eval/run_eval.py`. The corpus is small, so treat the
-numbers as illustrative — but the harness is the point: retrieval quality here is
+Reproduce it with `python eval/run_eval.py`. The corpus is small and topically
+overlapping, so treat the numbers as illustrative. (Pure semantic edges out
+hybrid *here*; hybrid tends to win when exact keyword matches matter — codes,
+names, error strings.) The harness is the real point: retrieval quality is
 *measured*, not assumed.
 
 ## What the AI can do (the MCP tools)
 
 | Tool | What it does |
 |---|---|
-| `search_documents(query, limit, mode)` | Find the most relevant passages. `mode` can be `auto`, `semantic`, or `keyword`. |
+| `search_documents(query, limit, mode)` | Find the most relevant passages. `mode` can be `auto`, `semantic`, `keyword`, or `hybrid`. |
 | `get_document(source)` | Return the full text of one document so the assistant can read or summarise it. |
 | `list_sources()` | List the documents currently loaded and the active search mode. |
 | `add_note(title, content)` | Save a new note into the knowledge base; it becomes searchable immediately. |
@@ -75,7 +81,7 @@ numbers as illustrative — but the harness is the point: retrieval quality here
 ## How it works
 
 ```
-        Your documents (.md / .txt)
+        Your documents (.md / .txt / .pdf)
                  │
                  ▼
         ┌───────────────────┐
@@ -96,9 +102,9 @@ numbers as illustrative — but the harness is the point: retrieval quality here
         └───────────────────┘
 ```
 
-1. **Chunk** — documents are split on blank lines into passages, with each
-   Markdown heading kept attached to the text it introduces, so results land on a
-   precise, self-contained passage rather than a whole file.
+1. **Chunk** — documents (Markdown, plain text, or PDF) are split on blank lines
+   into passages, with each Markdown heading kept attached to the text it
+   introduces, so results land on a precise, self-contained passage.
 2. **Embed** — each chunk is turned into a vector with a local
    [`fastembed`](https://github.com/qdrant/fastembed) model (`bge-small-en-v1.5`,
    384-dimensional vectors).
@@ -166,7 +172,7 @@ like *"Search my notes for how to undo a git commit"* or *"Save a note titled
 
 ## Use your own documents
 
-Point Recall at any folder of `.md` / `.txt` files:
+Point Recall at any folder of `.md`, `.txt`, or `.pdf` files:
 
 ```bash
 # macOS / Linux: set RECALL_DOCS_DIR to your own notes folder
@@ -194,12 +200,13 @@ The test suite runs fully offline (keyword mode), so it needs no model download.
 
 ```
 recall-mcp/
+├── .github/workflows/ # CI: ruff + pytest on every push
 ├── recall/
 │   ├── server.py      # FastMCP server: defines the MCP tools
-│   ├── store.py       # load → chunk → search documents (semantic + keyword)
+│   ├── store.py       # load → chunk → search (semantic, keyword, hybrid)
 │   └── embeddings.py  # local embedding model wrapper (fastembed)
-├── data/documents/    # sample knowledge base (.md notes)
-├── tests/             # offline pytest suite
+├── data/documents/    # sample knowledge base (.md and .pdf)
+├── tests/             # offline pytest suite (+ fixtures/)
 ├── eval/              # retrieval-quality eval (recall@k)
 ├── pyproject.toml     # packaging + tooling config
 ├── requirements.txt
@@ -220,9 +227,10 @@ recall-mcp/
 ## Roadmap
 
 - [x] Retrieval-quality eval harness (recall@k)
+- [x] Hybrid search (Reciprocal Rank Fusion of semantic + keyword)
+- [x] PDF document support
 - [ ] Persist embeddings to disk so startup is instant on large corpora
-- [ ] Support PDF and HTML documents
-- [ ] Hybrid search (combine semantic + keyword scores)
+- [ ] Support HTML documents
 - [ ] Optional LLM-generated summaries via the Claude API
 - [ ] Expose documents as MCP *resources*, not just tools
 

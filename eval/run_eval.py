@@ -43,7 +43,7 @@ def main() -> None:
     header = f"{'mode':<10}" + "".join(f"recall@{k:<6}" for k in KS)
     print(header)
     print("-" * len(header))
-    for mode in ("keyword", "semantic"):
+    for mode in ("keyword", "semantic", "hybrid"):
         row = f"{mode:<10}"
         for k in KS:
             row += f"{recall_at_k(store, mode, k):<13.0%}"
